@@ -1,0 +1,94 @@
+import pytest
+from pydantic import BaseModel
+
+from toolbox import Toolbox
+
+
+class SaveFileArgs(BaseModel):
+    path: str
+    content: str
+
+
+def save_file(args: SaveFileArgs) -> str:
+    """Save a file in the fake filesystem."""
+    return f"{args.path}:{len(args.content)}"
+
+
+async def write_config(version: int, environment: str) -> str:
+    return f"{environment}@{version}"
+
+
+def tag_release(build: int, metadata: SaveFileArgs) -> str:
+    return f"{build}+{metadata.path}"
+
+
+class ToolClassUser:
+    async def restart_service(self, service: str) -> str:
+        return service.upper()
+
+
+@pytest.mark.asyncio
+async def test_list_and_exec() -> None:
+    user = ToolClassUser()
+    toolbox = Toolbox(
+        tools={
+            "files": save_file,
+            "config": {"write": write_config},
+            "releases": tag_release,
+            "services": user.restart_service,
+        }
+    )
+
+    tools = toolbox.list()
+    names = {tool.name for tool in tools}
+    assert names == {"save_file", "write_config", "tag_release", "restart_service"}
+
+    save_tool = next(tool for tool in tools if tool.name == "save_file")
+    assert save_tool.description == "Save a file in the fake filesystem."
+
+    save_schema = next(tool for tool in tools if tool.name == "save_file").args
+    assert "properties" in save_schema
+    assert set(save_schema["properties"].keys()) == {"path", "content"}
+
+    config_schema = next(tool for tool in tools if tool.name == "write_config").args
+    assert set(config_schema["properties"].keys()) == {"version", "environment"}
+
+    release_schema = next(tool for tool in tools if tool.name == "tag_release").args
+    assert set(release_schema["properties"].keys()) == {"build", "metadata"}
+    assert "properties" in release_schema["properties"]["metadata"]
+
+    restart_schema = next(tool for tool in tools if tool.name == "restart_service").args
+    assert "self" not in restart_schema["properties"]
+    assert set(restart_schema["properties"].keys()) == {"service"}
+
+    assert (
+        await toolbox.exec("files", {"path": "/tmp/file.txt", "content": "hi"})
+        == "/tmp/file.txt:2"
+    )
+    assert (
+        await toolbox.exec("config/write", {"version": 5, "environment": "prod"})
+        == "prod@5"
+    )
+    assert (
+        await toolbox.exec(
+            "releases", {"build": 7, "metadata": {"path": "/tmp/rel", "content": "ok"}}
+        )
+        == "7+/tmp/rel"
+    )
+    assert await toolbox.exec("services", {"service": "api"}) == "API"
+
+
+@pytest.mark.asyncio
+async def test_mounting_toolboxes() -> None:
+    service = ToolClassUser()
+    child = Toolbox({"files": save_file})
+    parent = Toolbox({}).mount("tools", toolbox=child).mount(
+        "tools/services", tool=service.restart_service
+    )
+
+    tools = parent.list()
+    names = {tool.name for tool in tools}
+    assert names == {"save_file", "restart_service"}
+
+    assert await parent.exec("tools/files", {"path": "/tmp/a", "content": "b"}) == "/tmp/a:1"
+    assert await parent.exec("tools/services", {"service": "api"}) == "API"
