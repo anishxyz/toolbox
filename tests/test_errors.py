@@ -1,7 +1,7 @@
 import pytest
 from pydantic import BaseModel
 
-from toolbox import Toolbox
+from toolbox import Toolbox, Tool
 
 
 class SaveFileArgs(BaseModel):
@@ -36,5 +36,9 @@ async def test_mount_and_path_errors() -> None:
     with pytest.raises(ValueError, match="Unknown path"):
         toolbox.list(paths=["missing"])
 
-    with pytest.raises(ValueError, match="not a callable"):
-        toolbox.list(paths=["config"])
+    entries = toolbox.list(paths=["config"])
+    content = entries[0]
+    tools = content.tools
+    paths = content.paths
+    assert {tool.name for tool in tools if isinstance(tool, Tool)} == {"write_config"}
+    assert paths == []

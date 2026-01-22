@@ -39,9 +39,13 @@ async def test_list_and_exec() -> None:
         }
     )
 
-    tools = toolbox.list()
+    entries = toolbox.list()
+    content = entries[0]
+    tools = content.tools
+    paths = content.paths
     names = {tool.name for tool in tools}
-    assert names == {"save_file", "write_config", "tag_release", "restart_service"}
+    assert names == {"save_file", "tag_release", "restart_service"}
+    assert [path.path for path in paths] == ["config"]
 
     save_tool = next(tool for tool in tools if tool.name == "save_file")
     assert save_tool.description == "Save a file in the fake filesystem."
@@ -49,9 +53,6 @@ async def test_list_and_exec() -> None:
     save_schema = next(tool for tool in tools if tool.name == "save_file").args
     assert "properties" in save_schema
     assert set(save_schema["properties"].keys()) == {"path", "content"}
-
-    config_schema = next(tool for tool in tools if tool.name == "write_config").args
-    assert set(config_schema["properties"].keys()) == {"version", "environment"}
 
     release_schema = next(tool for tool in tools if tool.name == "tag_release").args
     assert set(release_schema["properties"].keys()) == {"build", "metadata"}
@@ -82,13 +83,24 @@ async def test_list_and_exec() -> None:
 async def test_mounting_toolboxes() -> None:
     service = ToolClassUser()
     child = Toolbox({"files": save_file})
-    parent = Toolbox({}).mount("tools", toolbox=child).mount(
-        "tools/services", tool=service.restart_service
+    parent = (
+        Toolbox({})
+        .mount("tools", toolbox=child)
+        .mount("tools/services", tool=service.restart_service)
     )
 
-    tools = parent.list()
+    root_entries = parent.list()
+    root_content = root_entries[0]
+    root_paths = root_content.paths
+    assert [path.path for path in root_paths] == ["tools"]
+
+    entries = parent.list(paths=["tools"])
+    tools = entries[0].tools
     names = {tool.name for tool in tools}
     assert names == {"save_file", "restart_service"}
 
-    assert await parent.exec("tools/files", {"path": "/tmp/a", "content": "b"}) == "/tmp/a:1"
+    assert (
+        await parent.exec("tools/files", {"path": "/tmp/a", "content": "b"})
+        == "/tmp/a:1"
+    )
     assert await parent.exec("tools/services", {"service": "api"}) == "API"

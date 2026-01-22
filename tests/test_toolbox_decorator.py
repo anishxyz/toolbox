@@ -19,7 +19,7 @@ async def test_tool_decorator_metadata() -> None:
     service = Service()
     toolbox = Toolbox({"files": save_content, "services": service.restart})
 
-    tools = toolbox.list()
+    tools = toolbox.list()[0].tools
     by_name = {tool.name: tool for tool in tools}
 
     assert by_name["save"].description == "Save content to storage."
@@ -27,4 +27,3 @@ async def test_tool_decorator_metadata() -> None:
 
     assert await toolbox.exec("files", {"path": "/tmp/a", "content": "b"}) == "/tmp/a:b"
     assert await toolbox.exec("services", {"service": "api"}) == "API"
-

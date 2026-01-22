@@ -1,26 +1,20 @@
 # toolbox
 
-[![CI](https://github.com/anishxyz/toolbox/actions/workflows/ci.yml/badge.svg)](https://github.com/anishxyz/toolbox/actions/workflows/ci.yml)
+- utility to expose tools to LLM models via virtual filesystem
+- avoid bloating context by giving models the ability to search tools
 
-Minimal "fake filesystem" for Python callables. You register tools under
-paths, list them with JSON schemas, and execute them by path.
 
-## Features
+## Install
 
-- Tools can be functions or instance methods (self/cls is ignored).
-- Args are "smart":
-  - Single Pydantic model parameter is unwrapped to its schema.
-  - Multiple parameters become an object schema.
-  - Pydantic model parameters in multi-arg tools are validated.
-- Optional `hammer` decorator for custom name/description.
-- Toolboxes are composable and mountable by path.
+```bash
+uv add "toolbox @ git+https://github.com/anishxyz/toolbox"
+```
 
-## Usage
-
+## example usage
 ```python
 from pydantic import BaseModel
 
-from toolbox import Toolbox, hammer
+from toolbox import Toolbox
 
 
 class SaveFileArgs(BaseModel):
@@ -28,8 +22,8 @@ class SaveFileArgs(BaseModel):
     content: str
 
 
-@hammer(name="save", description="Save content to storage.")
 def save_file(args: SaveFileArgs) -> str:
+    """Save a file in the fake filesystem."""
     return f"{args.path}:{len(args.content)}"
 
 
@@ -37,59 +31,62 @@ async def write_config(version: int, environment: str) -> str:
     return f"{environment}@{version}"
 
 
-def tag_release(build: int, metadata: SaveFileArgs) -> str:
-    return f"{build}+{metadata.path}"
-
-
 class Service:
-    @hammer(name="restart", description="Restart a service by name.")
     async def restart(self, service: str) -> str:
         return service.upper()
 
 
-tools = Toolbox(
+toolbox = Toolbox(
     tools={
         "files": save_file,
         "config": {"write": write_config},
-        "releases": tag_release,
         "services": Service().restart,
+        "deploy": {
+            "staging": {"restart": Service().restart},
+        },
     }
 )
 
-# list tools (name, description, args schema)
-tools.list()
+# list top-level paths + tools
+root_listing = toolbox.list()
+print(root_listing[0])
 
-# call tools by path with "smart" args
-await tools.exec("files", {"path": "/tmp/a", "content": "hello"})
-await tools.exec("config/write", {"version": 3, "environment": "prod"})
-await tools.exec("releases", {"build": 5, "metadata": {"path": "/tmp/r", "content": "x"}})
-await tools.exec("services", {"service": "api"})
+# list specific path entries
+config_listing = toolbox.list(paths=["config"])[0]
+print(config_listing)
+
+result = await toolbox.exec("files", {"path": "/tmp/file.txt", "content": "hi"})
+print(result)
 ```
 
-## Composing toolboxes
+## openai agents example
+Install the extra:
+
+```bash
+uv add "toolbox[agents] @ git+https://github.com/anishxyz/toolbox"
+```
+
+Then expose the toolbox as tools:
 
 ```python
+from agents import Agent, Runner
+
 from toolbox import Toolbox
 
-child = Toolbox({"files": save_file})
-parent = Toolbox({})
 
-parent.mount("tools", toolbox=child).mount("tools/services", tool=Service().restart)
+toolbox = Toolbox(
+    tools={
+        "files": save_file,
+        "config": {"write": write_config},
+    }
+)
 
-await parent.exec("tools/files", {"path": "/tmp/a", "content": "b"})
-await parent.exec("tools/services", {"service": "api"})
-```
+agent = Agent(
+    name="Toolbox agent",
+    instructions="Use the toolbox tools to list or execute actions.",
+    tools=toolbox.as_tools(),
+)
 
-## API
-
-```python
-class Tool:
-    name: str
-    description: str
-    args: Dict[str, Any]
-
-class Toolbox:
-    def list(self, paths: Iterable[str] | None = None) -> List[Tool]: ...
-    async def exec(self, path: str, args: Dict[str, Any]) -> Any: ...
-    def mount(self, path: str, *, tool=None, toolbox=None) -> "Toolbox": ...
+result = await Runner.run(agent, input="List available tools.")
+print(result.final_output)
 ```

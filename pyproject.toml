@@ -11,6 +11,12 @@ dependencies = [
     "pydantic>=2.12.5",
 ]
 
+[project.optional-dependencies]
+agents = [
+    "openai-agents>=0.2.5",
+    "python-dotenv>=1.0.1",
+]
+
 [project.scripts]
 toolbox = "toolbox:main"
 

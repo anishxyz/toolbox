@@ -1,4 +1,4 @@
 from .decorators import hammer
-from .toolbox import Tool, Toolbox, main
+from .toolbox import Path, PathContent, Tool, Toolbox, main
 
-__all__ = ["Tool", "Toolbox", "main", "hammer"]
+__all__ = ["Path", "PathContent", "Tool", "Toolbox", "main", "hammer"]
