@@ -4,60 +4,124 @@
 - avoid bloating context by giving models the ability to search tools
 
 
-## Install
+## install
 
 ```bash
 uv add "toolbox @ git+https://github.com/anishxyz/toolbox"
 ```
 
-## example usage
+## quickstart
 ```python
-from pydantic import BaseModel
-
 from toolbox import Toolbox
 
 
-class SaveFileArgs(BaseModel):
-    path: str
-    content: str
+def hello(name: str) -> str:
+    return f"hello {name}"
 
 
-def save_file(args: SaveFileArgs) -> str:
-    """Save a file in the fake filesystem."""
-    return f"{args.path}:{len(args.content)}"
+toolbox = Toolbox({"hello": hello})
+print(toolbox.list()[0])
+print(await toolbox.exec("hello", {"name": "world"}))
+```
+
+## example usage
+```python
+from toolbox import Toolbox
 
 
-async def write_config(version: int, environment: str) -> str:
-    return f"{environment}@{version}"
+class GoogleDocsService:
+    async def create_document(self, title: str, content: str) -> str:
+        return f"doc:{title}:{len(content)}"
+
+    async def append_text(self, doc_id: str, content: str) -> str:
+        return f"{doc_id}+{len(content)}"
+
+    async def list_documents(self, query: str | None = None) -> list[str]:
+        return ["doc_1", "doc_2"]
 
 
-class Service:
-    async def restart(self, service: str) -> str:
-        return service.upper()
+async def post_message(channel: str, text: str) -> str:
+    return f"{channel}:{len(text)}"
 
 
+docs = GoogleDocsService()
 toolbox = Toolbox(
     tools={
-        "files": save_file,
-        "config": {"write": write_config},
-        "services": Service().restart,
-        "deploy": {
-            "staging": {"restart": Service().restart},
+        "google_docs": {
+            "create_document": docs.create_document,
+            "append_text": docs.append_text,
+            "list_documents": docs.list_documents,
         },
+        "post_message": post_message,
     }
 )
 
 # list top-level paths + tools
 root_listing = toolbox.list()
 print(root_listing[0])
+# # Path: /
+# ## Available Tools
+# post_message:
+# {'type': 'object', 'properties': {'channel': {'type': 'string'}, 'text': {'type': 'string'}}, 'required': ['channel', 'text']}
+# ## Available sub-paths
+# google_docs
 
 # list specific path entries
-config_listing = toolbox.list(paths=["config"])[0]
-print(config_listing)
+docs_listing = toolbox.list(paths=["google_docs"])[0]
+print(docs_listing)
+# # Path: google_docs
+# ## Available Tools
+# create_document:
+# {'type': 'object', 'properties': {'title': {'type': 'string'}, 'content': {'type': 'string'}}, 'required': ['title', 'content']}
+# append_text:
+# {'type': 'object', 'properties': {'doc_id': {'type': 'string'}, 'content': {'type': 'string'}}, 'required': ['doc_id', 'content']}
+# list_documents:
+# {'type': 'object', 'properties': {'query': {'anyOf': [{'type': 'string'}, {'type': 'null'}], 'default': None, 'title': 'Query'}}, 'title': 'ListDocumentsArgs', 'type': 'object'}
 
-result = await toolbox.exec("files", {"path": "/tmp/file.txt", "content": "hi"})
+result = await toolbox.exec(
+    "google_docs/create_document",
+    {"title": "Spec", "content": "hello"},
+)
 print(result)
+# doc:Spec:5
 ```
+
+## tool descriptions
+Two ways to attach descriptions:
+
+```python
+from toolbox import Toolbox, hammer
+
+
+@hammer(name="summarize", description="Summarize a document by id.")
+async def summarize_doc(doc_id: str) -> str:
+    return f"summary:{doc_id}"
+
+
+class NotesService:
+    async def list_notes(self, user_id: str) -> list[str]:
+        """List notes for a user."""
+        return ["note_1", "note_2"]
+
+
+toolbox = Toolbox(
+    tools={
+        "summarize_doc": summarize_doc,
+        "list_notes": NotesService().list_notes,
+    }
+)
+
+print(toolbox.list()[0])
+# # Path: /
+# ## Available Tools
+# summarize: Summarize a document by id.
+# {'type': 'object', 'properties': {'doc_id': {'type': 'string'}}, 'required': ['doc_id']}
+# list_notes: List notes for a user.
+# {'type': 'object', 'properties': {'user_id': {'type': 'string'}}, 'required': ['user_id']}
+# ## Available sub-paths
+# (None)
+```
+
 
 ## openai agents example
 Install the extra:
@@ -74,12 +138,11 @@ from agents import Agent, Runner
 from toolbox import Toolbox
 
 
-toolbox = Toolbox(
-    tools={
-        "files": save_file,
-        "config": {"write": write_config},
-    }
-)
+def hello(name: str) -> str:
+    return f"hello {name}"
+
+
+toolbox = Toolbox(tools={"hello": hello})
 
 agent = Agent(
     name="Toolbox agent",
@@ -87,6 +150,6 @@ agent = Agent(
     tools=toolbox.as_tools(),
 )
 
-result = await Runner.run(agent, input="List available tools.")
+result = await Runner.run(agent, input="Say hello.")
 print(result.final_output)
 ```
