@@ -80,3 +80,68 @@ async def test_openai_toolbox_tools_output() -> None:
             exec_tool, path="files", args={"path": "/tmp/file.txt", "content": "hi"}
         )
     )
+
+
+@pytest.mark.asyncio
+async def test_openai_toolbox_list_summarizes_directory() -> None:
+    pytest.importorskip("agents")
+
+    toolbox = Toolbox(
+        tools={
+            "files": save_file,
+            "config": {"write": write_config},
+        }
+    )
+
+    list_tool, _exec_tool = toolbox.as_tools()
+
+    root_listing = await _run_tool(list_tool, paths=None)
+    assert "properties" not in root_listing
+
+    dir_listing = await _run_tool(list_tool, paths=["config"])
+    assert "properties" not in dir_listing
+
+    tool_listing = await _run_tool(list_tool, paths=["files"])
+    assert "properties" in tool_listing
+
+
+@pytest.mark.asyncio
+async def test_openai_function_tool_entries() -> None:
+    pytest.importorskip("agents")
+    from agents import function_tool
+
+    @function_tool
+    def greet(name: str) -> str:
+        return f"hi {name}"
+
+    toolbox = Toolbox({"greeting": greet})
+
+    entries = toolbox.list()
+    tools = entries[0].tools
+    assert {tool.name for tool in tools} == {"greet"}
+
+    result = await toolbox.exec("greeting", {"name": "world"})
+    assert result == "hi world"
+
+
+@pytest.mark.asyncio
+async def test_mount_function_tools_list() -> None:
+    pytest.importorskip("agents")
+    from agents import function_tool
+
+    @function_tool
+    def greet(name: str) -> str:
+        return f"hi {name}"
+
+    def ping(target: str) -> str:
+        return f"pong:{target}"
+
+    toolbox = Toolbox({})
+    toolbox.mount("composio", tools=[greet, ping])
+
+    entries = toolbox.list(paths=["composio"])
+    tools = entries[0].tools
+    assert {tool.name for tool in tools} == {"greet", "ping"}
+
+    assert await toolbox.exec("composio/greet", {"name": "world"}) == "hi world"
+    assert await toolbox.exec("composio/ping", {"target": "earth"}) == "pong:earth"

@@ -21,7 +21,9 @@ async def write_config(version: int, environment: str) -> str:
 async def test_mount_and_path_errors() -> None:
     toolbox = Toolbox({"files": save_file, "config": {"write": write_config}})
 
-    with pytest.raises(ValueError, match="Provide exactly one of tool or toolbox"):
+    with pytest.raises(
+        ValueError, match="Provide exactly one of tool, tools, or toolbox"
+    ):
         toolbox.mount("tools")
 
     with pytest.raises(ValueError, match="already exists"):

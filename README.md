@@ -153,3 +153,19 @@ agent = Agent(
 result = await Runner.run(agent, input="Say hello.")
 print(result.final_output)
 ```
+
+If you already have `FunctionTool` objects (for example, from another SDK), you can mount them directly:
+
+```python
+from agents import function_tool
+
+from toolbox import Toolbox
+
+
+@function_tool
+def greet(name: str) -> str:
+    return f"hi {name}"
+
+
+toolbox = Toolbox(tools={"greet": greet})
+```

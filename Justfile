@@ -3,3 +3,6 @@ lint:
 
 test:
 	uv run pytest
+
+unify:
+	python scripts/unify.py

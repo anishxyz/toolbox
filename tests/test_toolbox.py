@@ -79,6 +79,62 @@ async def test_list_and_exec() -> None:
     assert await toolbox.exec("services", {"service": "api"}) == "API"
 
 
+def alpha(value: str) -> str:
+    return value
+
+
+def beta(value: str) -> str:
+    return value
+
+
+def gamma(value: str) -> str:
+    return value
+
+
+def delta(value: str) -> str:
+    return value
+
+
+def test_add_toolboxes() -> None:
+    left = Toolbox({"alpha": alpha, "group": {"gamma": gamma}})
+    right = Toolbox({"beta": beta, "group": {"delta": delta}})
+
+    merged = left + right
+
+    root = merged.list()[0]
+    root_names = {tool.name for tool in root.tools}
+    assert root_names == {"alpha", "beta"}
+    assert [path.path for path in root.paths] == ["group"]
+
+    group = merged.list(paths=["group"])[0]
+    group_names = {tool.name for tool in group.tools}
+    assert group_names == {"gamma", "delta"}
+
+
+def test_add_toolboxes_conflict() -> None:
+    left = Toolbox({"alpha": alpha})
+    right = Toolbox({"alpha": beta})
+
+    with pytest.raises(ValueError, match="Conflict at path 'alpha'"):
+        _ = left + right
+
+
+def test_to_prompt() -> None:
+    toolbox = Toolbox({})
+    prompt = toolbox.to_prompt()
+    assert "list_toolbox_tools" in prompt
+    assert "exec_toolbox_tool" in prompt
+    assert "paths" in prompt
+    assert "path" in prompt
+    assert "args" in prompt
+
+
+def test_root_listing_path_format() -> None:
+    toolbox = Toolbox({"gmail": {"send": alpha}})
+    listing = toolbox.list(paths=["/"])[0]
+    assert [path.path for path in listing.paths] == ["gmail"]
+
+
 @pytest.mark.asyncio
 async def test_mounting_toolboxes() -> None:
     service = ToolClassUser()
